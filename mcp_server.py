@@ -15,3 +15,155 @@ from mcp.server.fastmcp import FastMCP  # Creates the MCP server and registers t
 from mcp.server.fastmcp.prompts import base  # Builds MCP prompt messages.
 from pydantic import Field  # Adds descriptions and validation constraints to MCP input parameters.
 from requests.auth import HTTPBasicAuth  # Adds Basic Authentication using a username and password.
+
+
+load_dotenv()
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper())
+logger = logging.getLogger("holiday_mcp")
+mcp = FastMCP("HolidayMCP", log_level="ERROR")
+
+class HolidayAPIError(RuntimeError):
+    """Safe, user-facing error raised for upstream API and CSV failures."""
+
+@dataclass(frozen=True)
+class Holiday:
+    name: str
+    date: str
+    day: str
+    start_date: str | None
+    end_date: str | None
+
+
+def _required_env(name: str) -> str:
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise HolidayAPIError(
+            f"Server configuration is missing {name}. Set it in the .env file."
+        )
+    return value
+
+
+def _fetch_csv() -> str:
+    """Fetch the CSV using Basic Auth; never include credentials in errors/logs."""
+    url = _required_env("HOLIDAY_API_URL")
+    basic_token = os.getenv("HOLIDAY_API_BASIC_TOKEN", "").strip()
+    if basic_token:
+        auth: HTTPBasicAuth | None = None
+    else:
+        username = _required_env("HOLIDAY_API_USERNAME")
+        password = _required_env("HOLIDAY_API_PASSWORD")
+        auth = HTTPBasicAuth(username, password)
+    try:
+        timeout = float(os.getenv("HOLIDAY_API_TIMEOUT_SECONDS", "20"))
+        if timeout <= 0:
+            raise ValueError
+    except ValueError as exc:
+        raise HolidayAPIError(
+            "HOLIDAY_API_TIMEOUT_SECONDS must be a positive number."
+        ) from exc
+
+    try:
+        with requests.Session() as session:
+            headers = {"Accept": "text/csv, text/plain;q=0.9, */*;q=0.8"}
+            if basic_token:
+                headers["Authorization"] = f"Basic {basic_token}"
+            response = session.get(
+                url,
+                auth=auth,
+                headers=headers,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+    except requests.exceptions.Timeout as exc:
+        logger.warning("Holiday API request timed out")
+        raise HolidayAPIError("The holiday service timed out. Please try again.") from exc
+    except requests.exceptions.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else "unknown"
+        logger.warning("Holiday API returned HTTP %s", status)
+        if status in (401, 403):
+            raise HolidayAPIError(
+                "The holiday service rejected authentication. Check the configured credentials."
+            ) from exc
+        raise HolidayAPIError(
+            f"The holiday service returned HTTP {status}. Please try again later."
+        ) from exc
+    except requests.exceptions.RequestException as exc:
+        logger.warning("Holiday API connection failed: %s", type(exc).__name__)
+        raise HolidayAPIError(
+            "Could not connect to the holiday service. Check the URL and network connection."
+        ) from exc
+
+    if not response.text.strip():
+        raise HolidayAPIError("The holiday service returned an empty CSV response.")
+    return response.text.lstrip("\ufeff")
+
+def _parse_iso_date(value: str) -> date:
+    """Parse YYYY-MM-DD, allowing zero-padded or unpadded month/day values."""
+    match = re.fullmatch(r"\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*", value)
+    if not match:
+        raise ValueError(f"Unsupported date: {value!r}")
+    return date(*(int(part) for part in match.groups()))
+
+
+def _parse_holiday_csv(csv_text: str) -> list[Holiday]:
+    try:
+        reader = csv.DictReader(StringIO(csv_text, newline=""))
+        if not reader.fieldnames:
+            raise HolidayAPIError("The holiday service returned a CSV without headers.")
+        columns = {column.strip().casefold(): column for column in reader.fieldnames if column}
+        required = {"holiday", "date", "day"}
+        missing = required - columns.keys()
+        if missing:
+            raise HolidayAPIError(
+                "The holiday CSV is missing required column(s): " + ", ".join(sorted(missing))
+            )
+
+        holidays: list[Holiday] = []
+        for line_number, row in enumerate(reader, start=2):
+            if None in row and row[None]:
+                raise HolidayAPIError(
+                    f"Invalid holiday CSV data on row {line_number}: too many columns."
+                )
+            if not row or not any((value or "").strip() for value in row.values()):
+                continue
+            try:
+                name = (row[columns["holiday"]] or "").strip()
+                date_text = (row[columns["date"]] or "").strip()
+                day_text = (row[columns["day"]] or "").strip()
+                if not name or not date_text:
+                    raise ValueError("holiday name and date are required")
+                start, end = _date_range(date_text)
+                holidays.append(
+                    Holiday(
+                        name=name,
+                        date=date_text,
+                        day=day_text,
+                        start_date=start.isoformat() if start else None,
+                        end_date=end.isoformat() if end else None,
+                    )
+                )
+            except (KeyError, ValueError) as exc:
+                raise HolidayAPIError(
+                    f"Invalid holiday CSV data on row {line_number}: {exc}"
+                ) from exc
+        return holidays
+    except csv.Error as exc:
+        raise HolidayAPIError("The holiday service returned malformed CSV data.") from exc
+
+
+def _date_range(value: str) -> tuple[date | None, date | None]:
+    """Parse a single date or a range such as '2026-05-26 to 2026-05-31'."""
+    parts = re.split(r"\s+to\s+", value, maxsplit=1, flags=re.IGNORECASE)
+    start = _parse_iso_date(parts[0])
+    end = _parse_iso_date(parts[1]) if len(parts) == 2 else start
+    if end < start:
+        raise ValueError("end date is earlier than start date")
+    return start, end
+
+
+def _holiday_overlaps_month(holiday: Holiday, year: int, month: int) -> bool:
+    start = _parse_iso_date(holiday.start_date or holiday.date.split(" to ", 1)[0])
+    end = _parse_iso_date(holiday.end_date or holiday.date.split(" to ")[-1])
+    month_start = date(year, month, 1)
+    month_end = date(year + (month == 12), month % 12 + 1, 1)
+    return start < month_end and end >= month_start
