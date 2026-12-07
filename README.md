@@ -1,3 +1,4 @@
+
 # MCP Chat
 
 MCP Chat is a command-line interface application that enables interactive chat capabilities with AI models through the Anthropic API. The application supports document retrieval, command-based prompts, and extensible tool integrations via the MCP (Model Control Protocol) architecture.
@@ -109,3 +110,6 @@ To fully implement the MCP features:
 ### Linting and Typing Check
 
 There are no lint or type checks implemented.
+=======
+# BJIT_HOLIDAY_MCP
+>>>>>>> b869b4e09bce2275299145d262cefb597854c982
