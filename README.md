@@ -1,3 +1,6 @@
+# Holiday MCP server
+
+Read-only MCP server that fetches an authenticated CSV holiday feed. It exposes two tools, two resources, and two reusable prompts.
 
 # MCP Chat
 
@@ -12,10 +15,14 @@ MCP Chat is a command-line interface application that enables interactive chat c
 
 ### Step 1: Configure the environment variables
 
-1. Create or edit the `.env` file in the project root and verify that the following variables are set correctly:
+1. Edit `.env` and set `HOLIDAY_API_URL`, `HOLIDAY_API_USERNAME`, and `HOLIDAY_API_PASSWORD`. If you were given only the Base64 portion of an `Authorization: Basic <token>` header, set `HOLIDAY_API_BASIC_TOKEN` instead; do not include the word `Basic`. In either case, credentials are sent over HTTPS. Never commit `.env` or paste real credentials into source code.
 
 ```
 ANTHROPIC_API_KEY=""  # Enter your Anthropic API secret key
+```
+For using Fir Claude bridge instead of ANTHROPIC_API_KEY
+```
+CLAUDE_BRIDGE_URL= ""   # Enter your Fir Claude bridge URL
 ```
 
 ### Step 2: Install dependencies
@@ -110,6 +117,7 @@ To fully implement the MCP features:
 ### Linting and Typing Check
 
 There are no lint or type checks implemented.
-=======
-# BJIT_HOLIDAY_MCP
->>>>>>> b869b4e09bce2275299145d262cefb597854c982
+
+
+
+

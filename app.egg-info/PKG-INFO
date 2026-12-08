@@ -8,6 +8,8 @@ Requires-Dist: anthropic>=0.51.0
 Requires-Dist: mcp[cli]>=1.8.0
 Requires-Dist: prompt-toolkit>=3.0.51
 Requires-Dist: python-dotenv>=1.1.0
+Requires-Dist: requests>=2.32.0
+
 
 # MCP Chat
 
@@ -120,3 +122,6 @@ To fully implement the MCP features:
 ### Linting and Typing Check
 
 There are no lint or type checks implemented.
+=======
+# BJIT_HOLIDAY_MCP
+>>>>>>> b869b4e09bce2275299145d262cefb597854c982

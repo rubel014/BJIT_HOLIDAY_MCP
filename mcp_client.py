@@ -1,5 +1,5 @@
-import sys
 import asyncio
+import sys
 from typing import Optional, Any
 from contextlib import AsyncExitStack
 from mcp import ClientSession, StdioServerParameters, types
@@ -44,54 +44,48 @@ class MCPClient:
             )
         return self._session
 
-    # async def list_tools(self) -> list[types.Tool]:
-    #     # TODO: Return a list of tools defined by the MCP server
-    #     return []
-
-    # async def call_tool(
-    #     self, tool_name: str, tool_input: dict
-    # ) -> types.CallToolResult | None:
-    #     # TODO: Call a particular tool and return the result
-    #     return None
-
-    # async def list_prompts(self) -> list[types.Prompt]:
-    #     # TODO: Return a list of prompts defined by the MCP server
-    #     return []
-
-    # async def get_prompt(self, prompt_name, args: dict[str, str]):
-    #     # TODO: Get a particular prompt defined by the MCP server
-    #     return []
-
-    # async def read_resource(self, uri: str) -> Any:
-    #     # TODO: Read a resource, parse the contents and return it
-    #     return []
-
     async def list_tools(self) -> list[types.Tool]:
+        """List the tools exposed by the connected holiday server."""
         result = await self.session().list_tools()
         return result.tools
 
     async def call_tool(
-        self, tool_name: str, tool_input
-    ) -> types.CallToolResult | None:
+        self, tool_name: str, tool_input: dict[str, Any]
+    ) -> types.CallToolResult:
+        """Call a server tool, such as get_holidays_by_month."""
         return await self.session().call_tool(tool_name, tool_input)
 
     async def list_prompts(self) -> list[types.Prompt]:
+        """List the holiday prompts exposed by the server."""
         result = await self.session().list_prompts()
         return result.prompts
 
-    async def get_prompt(self, prompt_name, args: dict[str, str]):
-        result = await self.session().get_prompt(prompt_name, args)
+    async def get_prompt(
+        self, prompt_name: str, args: Optional[dict[str, str]] = None
+    ) -> list[Any]:
+        """Get a prompt, including holidays_for_month or annual_holiday_list."""
+        result = await self.session().get_prompt(prompt_name, args or {})
         return result.messages
 
     async def read_resource(self, uri: str) -> Any:
+        """Read a server resource and decode JSON resources into Python values."""
         result = await self.session().read_resource(AnyUrl(uri))
-        resource = result.contents[0]
+        if not result.contents:
+            return None
 
-        if isinstance(resource, types.TextResourceContents):
-            if resource.mimeType == "application/json":
-                return json.loads(resource.text)
+        contents: list[Any] = []
+        for resource in result.contents:
+            if isinstance(resource, types.TextResourceContents):
+                value: Any = resource.text
+                if resource.mimeType == "application/json":
+                    value = json.loads(resource.text)
+                contents.append(value)
+            elif isinstance(resource, types.BlobResourceContents):
+                contents.append(resource.blob)
+            else:
+                contents.append(resource)
 
-        return resource.text
+        return contents[0] if len(contents) == 1 else contents
 
     async def cleanup(self):
         await self._exit_stack.aclose()

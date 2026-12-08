@@ -167,3 +167,59 @@ def _holiday_overlaps_month(holiday: Holiday, year: int, month: int) -> bool:
     month_start = date(year, month, 1)
     month_end = date(year + (month == 12), month % 12 + 1, 1)
     return start < month_end and end >= month_start
+
+@mcp.tool(
+    name="get_holidays_by_month",
+    description="Return holiday details for a calendar month as structured JSON.",
+)
+def get_holidays_by_month(
+    year: int = Field(description="Four-digit year, for example 2026", ge=1, le=9998),
+    month: int = Field(description="Calendar month, from 1 (January) through 12 (December)", ge=1, le=12),
+) -> dict[str, Any]:
+    """Return holidays whose date or date range overlaps the requested month."""
+    holidays = _parse_holiday_csv(_fetch_csv())
+    matches = [h for h in holidays if _holiday_overlaps_month(h, year, month)]
+    return {"year": year, "month": month, "count": len(matches), "holidays": [asdict(h) for h in matches]}
+
+
+@mcp.resource("holidays://csv", mime_type="text/csv")
+def holidays_csv_resource() -> str:
+    """Expose the current complete holiday CSV as a read-only resource."""
+    return _fetch_csv()
+
+
+@mcp.resource("holidays://{year}/{month}", mime_type="application/json")
+def holidays_month_resource(year: int, month: int) -> dict[str, Any]:
+    """Expose month-filtered holiday data as a URI-addressable resource."""
+    return get_holidays_by_month(year, month)
+
+
+@mcp.prompt(name="holidays_for_month", description="Find and summarize holidays in a month.")
+def holidays_for_month(
+    year: str = Field(description="Four-digit year, for example 2026"),
+    month: str = Field(description="Month number from 1 to 12"),
+) -> list[base.Message]:
+    """Create a reusable request to look up and summarize one month's holidays."""
+    return [
+        base.UserMessage(
+            f"Use the get_holidays_by_month tool for year {year} and month {month}. "
+            "Summarize the returned holidays in a concise table with holiday name, date range, and day(s). "
+            "Preserve the dates exactly as returned, and say when there are no holidays."
+        )
+    ]
+
+
+@mcp.prompt(name="annual_holiday_list", description="Retrieve and present the full annual holiday CSV.")
+def annual_holiday_list() -> list[base.Message]:
+    """Create a reusable request to retrieve and present the full CSV list."""
+    return [
+        base.UserMessage(
+            "Use the get_holidays_csv tool to retrieve the complete holiday list. "
+            "Present the CSV rows in a readable table while preserving the source values."
+        )
+    ]
+
+
+if __name__ == "__main__":
+    # stdio is suitable for local MCP hosts; do not print to stdout outside MCP.
+    mcp.run(transport="stdio")
