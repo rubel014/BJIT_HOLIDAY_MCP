@@ -182,6 +182,11 @@ def get_holidays_by_month(
     return {"year": year, "month": month, "count": len(matches), "holidays": [asdict(h) for h in matches]}
 
 
+@mcp.tool(name="get_holidays_csv", description="Return this year's complete holiday list as CSV.")
+def get_holidays_csv() -> str:
+    return _fetch_csv()
+
+
 @mcp.resource("holidays://csv", mime_type="text/csv")
 def holidays_csv_resource() -> str:
     """Expose the current complete holiday CSV as a read-only resource."""
