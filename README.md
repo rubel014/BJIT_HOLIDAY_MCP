@@ -179,6 +179,7 @@ You should see:
 Holiday MCP chat is ready.
 Tools: get_holidays_by_month, get_holidays_csv
 Prompts: /holidays_for_month, /annual_holiday_list
+Resources: @holidays://csv, @holidays://{year}/{month}
 Type /exit to quit.
 >
 ```
@@ -210,6 +211,47 @@ Type at the `>` prompt and press **Enter**.
 
 Months are numbers from `1` (January) to `12` (December).
 
+### Attach holiday data with `@`
+
+Put a resource address, starting with `@`, anywhere in your question. The app reads that
+data from the server and sends it to Claude together with your question.
+
+| Mention | What gets attached |
+|---|---|
+| `@holidays://csv` | The full holiday list for this year (CSV) |
+| `@holidays://<year>/<month>` | The holidays in one month (JSON), e.g. `@holidays://2026/12` |
+
+```
+> @holidays://csv How many holidays are there this year?
+> @holidays://2026/12 Summarize these holidays
+```
+
+If the address is wrong (for example `@holidays://2026/xx`), the app prints
+`Could not read resource …` and nothing is sent to Claude.
+
+### Quick check of every feature
+
+Run these one after another to try every tool, resource and prompt once:
+
+```
+> What holidays are in December 2026?
+> Show me the full holiday list
+> @holidays://csv How many holidays are there this year?
+> @holidays://2026/12 Summarize these holidays
+> /holidays_for_month 2026 12
+> /annual_holiday_list
+> /exit
+```
+
+| Line | Tests |
+|---|---|
+| 1 | Tool `get_holidays_by_month` |
+| 2 | Tool `get_holidays_csv` |
+| 3 | Resource `holidays://csv` |
+| 4 | Resource `holidays://{year}/{month}` |
+| 5 | Prompt `holidays_for_month` |
+| 6 | Prompt `annual_holiday_list` |
+
 ---
 
 ## 8. Troubleshooting
@@ -225,6 +267,8 @@ Months are numbers from `1` (January) to `12` (December).
 | `The holiday service rejected authentication` | The username/password or token is wrong. A token must **not** include the word `Basic`. |
 | `The holiday service timed out` / `Could not connect to the holiday service` | Check the URL, your network or VPN, or raise `HOLIDAY_API_TIMEOUT_SECONDS`. |
 | A month in another year shows no holidays | Expected: the feed only contains the current year. |
+| `Could not read resource holidays://…` | Check the address: `@holidays://csv`, or `@holidays://<year>/<month>` with numbers, e.g. `@holidays://2026/12`. |
+| `Usage: /holidays_for_month <year> <month>` | The command needs a year and a month, e.g. `/holidays_for_month 2026 12`. |
 | `uv sync` fails with a network error | Check your internet connection or proxy, then run it again. |
 
 ---
@@ -240,6 +284,8 @@ Months are numbers from `1` (January) to `12` (December).
 1. `main.py` starts `mcp_server.py` in the background and talks to it through the
    **Model Context Protocol (MCP)**.
 2. Your question, plus the list of available tools, is sent to the Claude bridge.
+   A `/command` is first expanded into the server's prompt text, and each `@holidays://…`
+   mention is first replaced by that resource's data.
 3. If Claude asks for a tool, the server downloads the holiday CSV, filters it if needed,
    and returns JSON or CSV.
 4. The result goes back to Claude, which writes the final answer.
@@ -252,9 +298,10 @@ What the server offers:
 | Tool | `get_holidays_csv()` | The full current-year CSV |
 | Prompt | `holidays_for_month` | Asks Claude for a month's holidays as a table |
 | Prompt | `annual_holiday_list` | Asks Claude for the full-year list as a table |
-| Resource | `holidays://csv`, `holidays://{year}/{month}` | The same data for other MCP hosts (the chat app does not use these) |
+| Resource | `holidays://csv` | The full current-year CSV, attached with `@holidays://csv` |
+| Resource | `holidays://{year}/{month}` | JSON for one month, attached with e.g. `@holidays://2026/12` |
 
-The holiday feed must be a CSV with at least the columns `Holiday`, `Date` and `Day`.
+The holiday feed must be a UTF-8 CSV with at least the columns `Holiday`, `Date` and `Day`.
 `Date` is `YYYY-MM-DD` or a range such as `2026-05-26 to 2026-05-31`.
 
 ---
@@ -263,7 +310,7 @@ The holiday feed must be a CSV with at least the columns `Holiday`, `Date` and `
 
 | File | Purpose |
 |---|---|
-| `main.py` | Starts the app: the chat prompt and the slash commands |
+| `main.py` | Starts the app: the chat prompt, the `/` commands and the `@` resource mentions |
 | `mcp_server.py` | The MCP server: fetches and parses the holiday feed and defines the tools |
 | `mcp_client.py` | Connects to the server and calls its tools, prompts and resources |
 | `core/chat.py` | The chat loop: ask Claude, run the tools it requests, repeat |
