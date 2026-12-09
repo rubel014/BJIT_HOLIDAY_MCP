@@ -93,9 +93,17 @@ def _fetch_csv() -> str:
             "Could not connect to the holiday service. Check the URL and network connection."
         ) from exc
 
-    if not response.text.strip():
+    # The feed is UTF-8 but its Content-Type has no charset, so requests would
+    # fall back to ISO-8859-1 and garble characters such as "\u2019". Decode the raw
+    # bytes as UTF-8 (dropping any BOM), and only fall back if that fails.
+    try:
+        text = response.content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = response.text.lstrip("\ufeff")
+
+    if not text.strip():
         raise HolidayAPIError("The holiday service returned an empty CSV response.")
-    return response.text.lstrip("\ufeff")
+    return text
 
 def _parse_iso_date(value: str) -> date:
     """Parse YYYY-MM-DD, allowing zero-padded or unpadded month/day values."""

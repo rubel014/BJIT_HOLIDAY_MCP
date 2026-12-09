@@ -1,6 +1,7 @@
 """Command-line chat client for the holiday MCP server."""
 
 import asyncio
+import json
 import os
 import shlex
 import sys
@@ -69,6 +70,39 @@ async def _apply_prompt(client: MCPClient, chat: Chat, command: str) -> bool:
     return True
 
 
+async def _attach_resources(client: MCPClient, text: str) -> str | None:
+    """Replace @scheme://... mentions with the resource contents read from the server.
+
+    Returns the text unchanged when it has no resource mentions, or None when a
+    mentioned resource could not be read.
+    """
+    uris = [
+        word[1:].rstrip(".,;:!?")
+        for word in text.split()
+        if word.startswith("@") and "://" in word
+    ]
+    if not uris:
+        return text
+
+    blocks = []
+    for uri in dict.fromkeys(uris):
+        try:
+            value = await client.read_resource(uri)
+        except Exception as exc:
+            print(f"Could not read resource {uri}: {exc}")
+            return None
+        if not isinstance(value, str):
+            value = json.dumps(value, indent=2)
+        blocks.append(f'<resource uri="{uri}">\n{value}\n</resource>')
+
+    return (
+        "\n".join(blocks)
+        + "\n\nUse the resource content above to answer this request. "
+        + "The @ before a URI only marks it as a mentioned resource.\n"
+        + text
+    )
+
+
 async def main() -> None:
     bridge_url = os.getenv("CLAUDE_BRIDGE_URL", "").strip()
     if not bridge_url:
@@ -95,6 +129,15 @@ async def main() -> None:
         print("Tools: " + ", ".join(tool.name for tool in tools))
         if prompts:
             print("Prompts: " + ", ".join(f"/{prompt.name}" for prompt in prompts))
+        resources = (await holiday_client.session().list_resources()).resources
+        templates = (
+            await holiday_client.session().list_resource_templates()
+        ).resourceTemplates
+        resource_names = [f"@{item.uri}" for item in resources] + [
+            f"@{item.uriTemplate}" for item in templates
+        ]
+        if resource_names:
+            print("Resources: " + ", ".join(resource_names))
         print("Type /exit to quit.")
 
         session = PromptSession()
@@ -120,8 +163,12 @@ async def main() -> None:
                         print(f"Chat error: {exc}")
                 continue
 
+            query = await _attach_resources(holiday_client, user_input)
+            if query is None:
+                continue
+
             try:
-                response = await chat.run(user_input)
+                response = await chat.run(query)
                 print(f"\nResponse:\n{response}")
             except Exception as exc:
                 print(f"Chat error: {exc}")
