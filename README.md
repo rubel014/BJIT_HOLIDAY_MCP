@@ -27,7 +27,8 @@ feed), and Claude answers in plain language.
 ---
 
 ## 1. What you need before you start
-
+- Get Cluade Bridge project from repository link: https://github.com/rubel014/fir-claude-bridge.git
+- Get source code from repository link: https://github.com/rubel014/BJIT_HOLIDAY_MCP.git
 - A Windows 10 or Windows 11 PC with an internet connection.
 - This project's source code, already copied to a folder on the PC
   (for example `C:\Projects\BJIT_HOLIDAY_MCP`).
